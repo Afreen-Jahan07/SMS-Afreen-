@@ -1,0 +1,224 @@
+
+import streamlit as st
+import sqlite3
+import pandas as pd
+
+# PAGE SETTINGS
+st.set_page_config(
+    page_title="Student Management System",
+    page_icon="🎓",
+    layout="wide"
+)
+
+# DATABASE
+conn = sqlite3.connect("students.db")
+cursor = conn.cursor()
+
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS students (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    roll TEXT UNIQUE NOT NULL,
+    course TEXT NOT NULL,
+    semester TEXT,
+    email TEXT,
+    phone TEXT,
+    attendance REAL DEFAULT 0
+)
+""")
+conn.commit()
+
+# 15 SAMPLE STUDENTS
+sample_students = [
+("Rahul Sharma","101","BCA","1st","rahul@gmail.com","9876543210",85),
+("Priya Verma","102","BCA","2nd","priya@gmail.com","9876543211",90),
+("Aman Singh","103","BCA","3rd","aman@gmail.com","9876543212",78),
+("Neha Gupta","104","BCA","4th","neha@gmail.com","9876543213",92),
+("Rohit Kumar","105","BCA","5th","rohit@gmail.com","9876543214",80),
+("Anjali Yadav","106","BCA","6th","anjali@gmail.com","9876543215",88),
+("Pooja Sharma","107","BCA","3rd","pooja@gmail.com","9876543216",95),
+("Afreen Jahan","108","BCA","3rd","afreen@gmail.com","9876543217",91),
+("Karan Patel","109","BBA","1st","karan@gmail.com","9876543218",75),
+("Sneha Mishra","110","BCA","2nd","sneha@gmail.com","9876543219",86),
+("Vikas Tiwari","111","BCA","4th","vikas@gmail.com","9876543220",82),
+("Simran Khan","112","BBA","3rd","simran@gmail.com","9876543221",89),
+("Deepak Raj","113","BCA","5th","deepak@gmail.com","9876543222",77),
+("Riya Das","114","BCA","6th","riya@gmail.com","9876543223",93),
+("Arjun Mehta","115","MCA","1st","arjun@gmail.com","9876543224",84)
+]
+
+# Add sample students only once
+cursor.executemany("""
+INSERT OR IGNORE INTO students
+(name,roll,course,semester,email,phone,attendance)
+VALUES (?,?,?,?,?,?,?)
+""", sample_students)
+conn.commit()
+
+# HEADER
+st.title("🎓 Student Management System")
+st.caption("A Simple and Professional Student Record Management Website")
+st.divider()
+
+# SIDEBAR
+menu = st.sidebar.radio(
+    "Main Menu",
+    ["Dashboard","Add Student","View Students",
+     "Search Student","Delete Student"]
+)
+
+# GET DATA
+def get_data():
+    return pd.read_sql_query(
+        "SELECT * FROM students ORDER BY id", conn
+    )
+
+# DASHBOARD
+if menu == "Dashboard":
+
+    st.header("📊 Admin Dashboard")
+
+    df = get_data()
+    total = len(df)
+
+    c1,c2,c3 = st.columns(3)
+
+    c1.metric("Total Students",total)
+    c2.metric("Total Courses",df["course"].nunique())
+    c3.metric(
+        "Average Attendance",
+        f'{df["attendance"].mean():.1f}%'
+    )
+
+    st.subheader("Recent Student Records")
+    st.dataframe(df, use_container_width=True)
+
+# ADD STUDENT
+elif menu == "Add Student":
+
+    st.header("➕ Add New Student")
+
+    with st.form("add_student"):
+
+        name = st.text_input("Student Name")
+        roll = st.text_input("Roll Number")
+
+        course = st.selectbox(
+            "Course",["BCA","BBA","B.Com","MCA","Other"]
+        )
+
+        semester = st.selectbox(
+            "Semester",
+            ["1st","2nd","3rd","4th","5th","6th"]
+        )
+
+        email = st.text_input("Email Address")
+        phone = st.text_input("Mobile Number")
+
+        attendance = st.number_input(
+            "Attendance Percentage",
+            min_value=0.0,
+            max_value=100.0,
+            value=75.0
+        )
+
+        submit = st.form_submit_button("Add Student")
+
+        if submit:
+
+            if name.strip() and roll.strip():
+
+                try:
+                    cursor.execute("""
+                    INSERT INTO students
+                    (name,roll,course,semester,email,phone,attendance)
+                    VALUES (?,?,?,?,?,?,?)
+                    """,(
+                        name,roll,course,semester,
+                        email,phone,attendance
+                    ))
+
+                    conn.commit()
+                    st.success("Student Added Successfully!")
+
+                except sqlite3.IntegrityError:
+                    st.error("Roll Number Already Exists!")
+
+            else:
+                st.warning("Enter Student Name and Roll Number.")
+
+# VIEW STUDENTS
+elif menu == "View Students":
+
+    st.header("📋 All Student Records")
+
+    df = get_data()
+
+    st.dataframe(df,use_container_width=True)
+
+    st.download_button(
+        "⬇ Download Student Records",
+        df.to_csv(index=False),
+        file_name="student_records.csv",
+        mime="text/csv"
+    )
+
+# SEARCH STUDENT
+elif menu == "Search Student":
+
+    st.header("🔍 Search Student")
+
+    roll = st.text_input("Enter Roll Number")
+
+    if st.button("Search Student"):
+
+        result = cursor.execute(
+            "SELECT * FROM students WHERE roll=?",
+            (roll,)
+        ).fetchall()
+
+        if result:
+            st.success("Student Found!")
+            st.dataframe(
+                pd.DataFrame(
+                    result,
+                    columns=[
+                        "ID","Name","Roll","Course",
+                        "Semester","Email","Phone","Attendance"
+                    ]
+                ),
+                use_container_width=True
+            )
+        else:
+            st.error("Student Not Found!")
+
+# DELETE STUDENT
+elif menu == "Delete Student":
+
+    st.header("🗑 Delete Student Record")
+
+    roll = st.text_input("Enter Roll Number")
+
+    if st.button("Delete Student"):
+
+        result = cursor.execute(
+            "SELECT name FROM students WHERE roll=?",
+            (roll,)
+        ).fetchone()
+
+        if result:
+            cursor.execute(
+                "DELETE FROM students WHERE roll=?",
+                (roll,)
+            )
+            conn.commit()
+            st.success("Student Deleted Successfully!")
+        else:
+            st.error("Student Not Found!")
+
+# FOOTER
+st.divider()
+st.caption(
+    "Student Management System | Developed using Python, "
+    "Streamlit and SQLite Database"
+)
